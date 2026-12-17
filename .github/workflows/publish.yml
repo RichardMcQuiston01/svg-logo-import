@@ -1,0 +1,48 @@
+# Publishes the package to npm when a version tag (v1.2.3) is pushed.
+#
+# Authenticates with the NPM_TOKEN repository secret and adds a
+# provenance statement, so npm shows which commit and workflow built it.
+#
+# To release: bump "version" in package.json, move the CHANGELOG.md
+# [Unreleased] entries under the new version, commit and push, then push
+# a tag that matches the version:
+#   git tag -a v0.2.0 -m v0.2.0
+#   git push origin v0.2.0
+name: Publish
+
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: read
+  id-token: write # needed for npm provenance
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          cache: npm
+      - name: Check the tag matches package.json
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          if [ "v${version}" != "${GITHUB_REF_NAME}" ]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} does not match package.json version ${version}."
+            exit 1
+          fi
+      - run: npm ci
+      - run: npm run format:check
+      - run: npm run lint
+      # prepublishOnly runs the typecheck, tests and build first.
+      - run: npm publish --provenance
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
